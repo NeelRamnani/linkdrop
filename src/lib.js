@@ -11,8 +11,8 @@ const MB = 1024 * 1024;
 const MAX_REQUEST = Number(process.env.MAX_UPLOAD_MB || (process.env.VERCEL ? 4.4 : 0)) * MB;
 const PLANS = {
   anon: { name: 'Guest', maxFile: 25 * MB, maxLinks: 3, expiryDays: 7, passwords: false, sites: false, analytics: false },
-  free: { name: 'Free', maxFile: 50 * MB, maxLinks: 15, expiryDays: 30, passwords: true, sites: false, analytics: false },
-  pro: { name: 'Pro', maxFile: 2048 * MB, maxLinks: Infinity, expiryDays: null, passwords: true, sites: true, analytics: true, price: '$8/mo' },
+  free: { name: 'Free', maxFile: 100 * MB, maxLinks: 15, expiryDays: 30, passwords: true, sites: false, analytics: false },
+  pro: { name: 'Pro', maxFile: 5120 * MB, maxLinks: Infinity, expiryDays: null, passwords: true, sites: true, analytics: true, price: '$8/mo' },
 };
 const planOf = (user) => PLANS[user ? user.plan : 'anon'] || PLANS.free;
 
@@ -25,14 +25,14 @@ const hmac = (s) => crypto.createHmac('sha256', SECRET).update(s).digest('hex').
 
 const TYPES = {
   image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'heic'],
-  video: ['mp4', 'webm', 'mov', 'm4v', 'ogv'],
-  audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'],
+  video: ['mp4', 'mov', 'm4v', 'ogv'],
+  audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm', 'weba'],
   pdf: ['pdf'],
   docx: ['docx'],
   sheet: ['xlsx', 'xls', 'ods', 'csv', 'tsv'],
   markdown: ['md', 'markdown'],
   html: ['html', 'htm'],
-  code: ['js', 'ts', 'jsx', 'tsx', 'py', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'cs', 'php', 'swift', 'kt', 'sql', 'sh', 'css', 'scss', 'json', 'xml', 'yaml', 'yml', 'toml', 'ini', 'liquid', 'vue', 'svelte'],
+  code: ['js', 'ts', 'jsx', 'tsx', 'py', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'cs', 'php', 'swift', 'kt', 'sql', 'sh', 'css', 'scss', 'json', 'xml', 'yaml', 'yml', 'toml', 'ini', 'liquid', 'vue', 'svelte', ...'mjs cjs mts cts hpp hh cc cxx scala pl pm lua r dart ex exs erl hs clj cljs fs fsx ml m mm asm s bash zsh fish ps1 bat cmd groovy gradle kts vb vbs pas proto graphql gql diff patch less sass styl tex nginx conf properties jl sol zig nim d v sql wasm'.split(' ')],
   text: ['txt', 'log', 'rtf'],
   archive: ['zip', 'rar', '7z', 'tar', 'gz'],
   slides: ['pptx', 'ppt', 'key', 'odp'],
@@ -50,7 +50,7 @@ function parseUA(ua = '') {
   const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome'
     : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Other';
   const bot = /bot|crawl|spider|preview|slack|whatsapp|facebookexternal|discord|telegram|curl|wget/i.test(ua);
-  return { device, browser, bot };
+  const os = /iPhone|iPad/i.test(ua) ? 'iOS' : ['Android','Windows','Macintosh','Linux'].find(s=>ua.includes(s)) || 'Other'; return { device, browser, bot, os: os==='Macintosh'?'macOS':os };
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
