@@ -163,7 +163,7 @@ function prepare(sql) {
       return context.getStore()?run():serial(run);
     }
     let n=0;
-    const returning=method==='run' && /^INSERT INTO (users|links) /i.test(sql);
+    const returning=method==='run' && /^INSERT INTO (users|links)\s/i.test(sql);
     const result=await (context.getStore() || pool).query(sql.replace(/\?/g,()=>'$'+(++n))+(returning?' RETURNING id':''),values);
     if(method==='run') return {changes:result.rowCount,lastInsertRowid:result.rows[0]?.id};
     return method==='all'?result.rows:result.rows[0];
