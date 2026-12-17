@@ -6,7 +6,14 @@ const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 const postgres = !!process.env.DATABASE_URL;
 const pg = require('pg');
 pg.types.setTypeParser(20, Number); // timestamps, byte counts and IDs fit safely
-const pool = postgres && new pg.Pool({connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 10000, allowExitOnIdle:true});
+const pool =
+  postgres &&
+  new pg.Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: 5,
+    connectionTimeoutMillis: 10000,
+    allowExitOnIdle: true,
+  });
 let sqlite;
 let queue = Promise.resolve();
 function serial(fn) {
@@ -109,67 +116,96 @@ CREATE INDEX IF NOT EXISTS visitor_time ON views(link_id,visitor,at);
 
 async function migrate() {
   if (postgres) {
-    await transaction('migrate',async () => {
+    await transaction('migrate', async () => {
       const client = context.getStore();
-      await client.query(schema.replaceAll('id INTEGER PRIMARY KEY','id BIGSERIAL PRIMARY KEY'));
-      await client.query('ALTER TABLE views ADD COLUMN IF NOT EXISTS recipient TEXT, ADD COLUMN IF NOT EXISTS os TEXT; ALTER TABLE links ADD COLUMN IF NOT EXISTS site_prefix TEXT');
+      await client.query(schema.replaceAll('id INTEGER PRIMARY KEY', 'id BIGSERIAL PRIMARY KEY'));
+      await client.query(
+        'ALTER TABLE views ADD COLUMN IF NOT EXISTS recipient TEXT, ADD COLUMN IF NOT EXISTS os TEXT; ALTER TABLE links ADD COLUMN IF NOT EXISTS site_prefix TEXT',
+      );
     });
     return;
   }
   if (process.env.VERCEL) throw new Error('Configure DATABASE_URL');
-  fs.mkdirSync(path.join(DATA_DIR,'files'), {recursive:true});
-  sqlite = new (require('better-sqlite3'))(path.join(DATA_DIR,'app.db'));
+  fs.mkdirSync(path.join(DATA_DIR, 'files'), { recursive: true });
+  sqlite = new (require('better-sqlite3'))(path.join(DATA_DIR, 'app.db'));
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
-  function has(table,name) {
-    return sqlite.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name===name);
+  function has(table, name) {
+    return sqlite
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .some((c) => c.name === name);
   }
-  sqlite.transaction(()=>{
-    for(const [table,old,name] of [['files','orig_name','name'],['files','stored_name','storage_key'],['views','ts','at']]) {
-      if(has(table,old)) sqlite.exec(`ALTER TABLE ${table} RENAME COLUMN ${old} TO ${name}`);
+  sqlite.transaction(() => {
+    for (const [table, old, name] of [
+      ['files', 'orig_name', 'name'],
+      ['files', 'stored_name', 'storage_key'],
+      ['views', 'ts', 'at'],
+    ]) {
+      if (has(table, old)) sqlite.exec(`ALTER TABLE ${table} RENAME COLUMN ${old} TO ${name}`);
     }
     sqlite.exec(schema);
-    for(const [table,name] of [['views','recipient'],['views','os'],['files','type'],['links','site_prefix']]) {
-      if(!has(table,name)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+    for (const [table, name] of [
+      ['views', 'recipient'],
+      ['views', 'os'],
+      ['files', 'type'],
+      ['links', 'site_prefix'],
+    ]) {
+      if (!has(table, name)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
     }
   })();
 }
 
-async function transaction(lock,fn) {
-  if(context.getStore()) return fn();
-  if(!postgres) return serial(async()=>{
-    sqlite.exec('BEGIN IMMEDIATE');
-    try {
-      const result = await context.run(sqlite,fn);
-      sqlite.exec('COMMIT');
-      return result;
-    } catch(e) {sqlite.exec('ROLLBACK'); throw e;}
-  });
+async function transaction(lock, fn) {
+  if (context.getStore()) return fn();
+  if (!postgres)
+    return serial(async () => {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await context.run(sqlite, fn);
+        sqlite.exec('COMMIT');
+        return result;
+      } catch (e) {
+        sqlite.exec('ROLLBACK');
+        throw e;
+      }
+    });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[lock]);
-    const result = await context.run(client,fn);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lock]);
+    const result = await context.run(client, fn);
     await client.query('COMMIT');
     return result;
-  } catch(e) {await client.query('ROLLBACK'); throw e;}
-  finally {client.release();}
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 function prepare(sql) {
-  async function execute(method,values) {
-    if(!postgres) {
-      const run=()=>sqlite.prepare(sql)[method](...values);
-      return context.getStore()?run():serial(run);
+  async function execute(method, values) {
+    if (!postgres) {
+      const run = () => sqlite.prepare(sql)[method](...values);
+      return context.getStore() ? run() : serial(run);
     }
-    let n=0;
-    const returning=method==='run' && /^INSERT INTO (users|links)\s/i.test(sql);
-    const result=await (context.getStore() || pool).query(sql.replace(/\?/g,()=>'$'+(++n))+(returning?' RETURNING id':''),values);
-    if(method==='run') return {changes:result.rowCount,lastInsertRowid:result.rows[0]?.id};
-    return method==='all'?result.rows:result.rows[0];
+    let n = 0;
+    const returning = method === 'run' && /^INSERT INTO (users|links)\s/i.test(sql);
+    const result = await (context.getStore() || pool).query(
+      sql.replace(/\?/g, () => '$' + ++n) + (returning ? ' RETURNING id' : ''),
+      values,
+    );
+    if (method === 'run') return { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id };
+    return method === 'all' ? result.rows : result.rows[0];
   }
-  return Object.fromEntries(['get','all','run'].map(m=>[m,(...v)=>execute(m,v)]));
+  return Object.fromEntries(['get', 'all', 'run'].map((m) => [m, (...v) => execute(m, v)]));
 }
 let boot;
-const ready=()=>boot ||= migrate().catch(e=>{boot=null;throw e;});
-module.exports = {db:{prepare,transaction,ready}, DATA_DIR};
+const ready = () =>
+  (boot ||= migrate().catch((e) => {
+    boot = null;
+    throw e;
+  }));
+module.exports = { db: { prepare, transaction, ready }, DATA_DIR };

@@ -113,7 +113,7 @@ const SHARE = [
     cta: 'Share a data file', mock: 'grid', url: 'export' },
 ];
 
-function home(user) {
+function home(user, unavailable=false) {
   const plan = L.planOf(user);
   const host = esc(BASE_URL.replace(/^https?:\/\//, ''));
   const maxNote=`Up to ${L.fmtSize(plan.maxFile)} per file`;
@@ -139,8 +139,8 @@ function home(user) {
 <section class="hero"><div class="wrap hero-in">
   <div>
     <h1>Send files people <span class="accent">actually open</span></h1>
-    <p class="lead">Turn any file into one short link named after it. The person you send it to just taps and views: no app, no account. You see every open.</p>
-    <ul class="ticks"><li>${ic('eye')}Know who opened it, and when</li><li>${ic('lock')}Lock it with a password or an expiry date</li><li>${ic('qr')}Print it or share it as a QR code</li><li>${ic('mail')}Email it straight to their inbox</li></ul>
+    <p class="lead">Turn any file into one short link named after it. The person you send it to just taps and views: no app, no account. You can track opens from your dashboard.</p>
+    <ul class="ticks"><li>${ic('eye')}See which email links were opened</li><li>${ic('lock')}Lock it with a password or an expiry date</li><li>${ic('qr')}Print it or share it as a QR code</li><li>${ic('mail')}Email it straight to their inbox</li></ul>
     <div class="linkdemo"><span class="ld-ic">${ic('link')}</span><span class="ld-url">${host}/q3-proposal<small>q3-proposal.pdf · 2.4 MB</small></span><span class="badge-open">Opened 2 min ago</span></div>
     <div class="hero-foot">
       <a class="btn outline-dark" href="${user ? '/dashboard' : '/signup'}">${user ? 'Go to my links' : 'Create a free account'} ${ic('arrow')}</a>
@@ -148,6 +148,7 @@ function home(user) {
     </div>
   </div>
 <div class="uploader" id="uploader">
+    ${unavailable?'<p class="sd-note" role="status">Uploads are paused while storage is being connected. Please check back soon.</p>':''}
     <div class="tabs" role="tablist">
       <button class="tab active" data-mode="auto"><span class="ic">${ic('upload')}</span>Upload<small>Any file</small></button>
       <button class="tab" data-mode="record"><span class="ic">${ic('mic')}</span>Record<small>Voice note</small></button>
@@ -362,9 +363,9 @@ function docs(user) {
   -F "password=optional-secret"</pre>
   <p>Several <code>files</code> fields make one album link. Send <code>mode=site</code> with a ZIP, or an <code>html</code> field, to publish a hosted page (Pro).</p>
   <h3>Response</h3><pre>{
-  "slug": "k7m2xq9",
-  "url": "${b}/k7m2xq9",
-  "qr": "${b}/qr/k7m2xq9.png",
+  "slug": "proposal",
+  "url": "${b}/proposal",
+  "qr": "${b}/qr/proposal.png",
   "views": 0,
   "files": [{ "id": 1, "name": "proposal.pdf", "size": 182233, "type": "pdf" }]
 }</pre>
