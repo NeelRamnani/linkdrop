@@ -47,11 +47,11 @@ function layout({ title, body, user, head = '', scripts = '', bare = false, desc
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc || 'Upload any file and get a trackable link in seconds.')}">
 <meta property="og:title" content="${esc(title)}"><meta property="og:site_name" content="${esc(APP_NAME)}">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232b59ff'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='Arial'>↗</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e7c66'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='Arial'>↗</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">${head}</head><body class="${cls}">
 ${bare ? '' : nav(user)}${body}
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>window.APP=${JSON.stringify({ base: BASE_URL, name: APP_NAME, maxUpload: L.planOf(user).maxFile, user: user ? { email: user.email, plan: user.plan } : null }).replace(/</g, '\\u003c')}</script>
 <script src="/static/app.js"></script>${scripts}</body></html>`;
 }
@@ -158,7 +158,7 @@ function home(user) {
         <div class="drop-icon">${ic('cloud')}</div>
         <strong id="drop-title">Drop your file here</strong>
         <p class="muted" id="drop-sub">Drop several at once and they become one album link<br>or paste an image <kbd>Ctrl V</kbd></p>
-        <label class="btn" style="margin:8px 0 0">Choose a file<input type="file" id="file-input" multiple hidden></label>
+        <label class="btn" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.querySelector('input').click()}" style="margin:8px 0 0">Choose a file<input type="file" id="file-input" multiple hidden></label>
         <div class="typeline"><b>Documents</b>·<b>Images</b>·<b>Video</b>·<b>Audio</b>·<b>Code</b>·<b>Data</b>·<b>Archives</b></div>
         <p class="tiny muted" style="margin-top:4px">${maxNote}${plan.expiryDays ? ` · kept for ${plan.expiryDays} days` : ''}</p>
         <button class="linkbtn tiny" id="paste-html">${ic('code')} paste HTML instead <span class="pill pro">Pro</span></button>
