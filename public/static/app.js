@@ -4,7 +4,7 @@ window.api = async (url, opts = {}) => {
   if (o.body && !(o.body instanceof FormData)) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(o.body); }
   const r = await fetch(url, o);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Request failed');
+  if (!r.ok) throw Object.assign(new Error(j.error || (r.status===413?'File too large.':'Request failed')), {status:r.status});
   return j;
 };
 window.toast = (msg) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); };
@@ -44,7 +44,7 @@ if (af) af.addEventListener('submit', async (e) => {
   try {
     await api('/api/auth/' + af.dataset.kind, { method: 'POST', body: Object.fromEntries(new FormData(af)) });
     const p = new URLSearchParams(location.search);
-    location.href = p.get('plan') === 'pro' ? '/settings#plan' : (p.get('next') || '/dashboard');
+    location.href = p.get('plan') === 'pro' ? '/settings#plan' : (['/settings','/dashboard'].includes(p.get('next')) ? p.get('next') : '/dashboard');
   } catch (x) { err.textContent = x.message; }
 });
 
@@ -76,4 +76,83 @@ window.openSendDialog = (slug, title) => {
     } catch (e) { dlg.querySelector('#sd-err').textContent = e.message; }
     go.disabled = false; go.textContent = 'Send email';
   };
+};
+
+// Only metadata goes through Express for direct uploads.
+window.transfer = async function(files, options, signal, progress) {
+  const total=files.reduce((n,f)=>n+f.size,0);
+  const pending=[];
+  const post=(step,body)=>api('/api/uploads/'+step,{method:'POST',body,signal});
+  let done=0;
+  const working=new Map();
+  function report(id,bytes) {
+    working.set(id,bytes);
+    progress(done+[...working.values()].reduce((a,b)=>a+b,0),total);
+  }
+  function put(url,blob,id) {
+    return new Promise((resolve,reject)=>{
+      signal.throwIfAborted();
+      const xhr=new XMLHttpRequest();
+      const cancel=()=>xhr.abort();
+      signal.addEventListener('abort',cancel,{once:true});
+      xhr.open('PUT',url);
+      if(url.startsWith('/')) {
+        xhr.setRequestHeader('X-Requested-With','app');
+        xhr.setRequestHeader('Content-Type','application/octet-stream');
+      }
+      xhr.upload.onprogress=e=>report(id,e.loaded);
+      xhr.onloadend=()=>signal.removeEventListener('abort',cancel);
+      xhr.onabort=()=>reject(signal.reason);
+      xhr.onerror=xhr.ontimeout=()=>reject(new Error('Connection lost. Check your network and retry.'));
+      xhr.onload=()=>{
+        if(xhr.status<200||xhr.status>=300) return reject(new Error('Storage rejected the upload. Please retry.'));
+        const tag=xhr.getResponseHeader('ETag');
+        if(id && !tag) return reject(new Error('Storage did not return an ETag. Check bucket CORS.'));
+        working.delete(id);
+        done+=blob.size;
+        report(id,0);
+        resolve(tag);
+      };
+      xhr.send(blob);
+    });
+  }
+  async function retry(fn) {
+    for(let i=0;;i++) {
+      signal.throwIfAborted();
+      try {return await fn();}
+      catch(e) {
+        if(signal.aborted||i===2||e.status&&e.status<500) throw e;
+        await new Promise(r=>setTimeout(r,700*2**i));
+      }
+    }
+  }
+  try {
+    for(const file of files) {
+      const info=await post('init',{name:file.name,size:file.size,mode:options.mode,target:options.target});
+      const item={uploadId:info.uploadId,key:info.key};
+      pending.push(item);
+      if(info.url) await retry(()=>put(info.url,file,0));
+      else {
+        const parts=[];
+        let next=1;
+        async function worker() {
+          while(next<=info.partCount) {
+            const number=next++;
+            const blob=file.slice((number-1)*info.partSize,number*info.partSize);
+            const etag=await retry(async()=>{
+              const {parts:[part]}=await post('part-urls',{uploadId:item.uploadId,key:item.key,partNumbers:[number]});
+              return put(part.url,blob,number);
+            });
+            parts[number-1]={number,etag};
+          }
+        }
+        await Promise.all(Array.from({length:4},worker));
+        item.parts=parts;
+      }
+    }
+    return await post('complete',{...options,uploads:pending});
+  } catch(e) {
+    await Promise.allSettled(pending.map(({uploadId,key})=>api('/api/uploads/abort',{method:'POST',body:{uploadId,key}})));
+    throw e;
+  }
 };

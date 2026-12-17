@@ -15,20 +15,32 @@
   async function renderFile(f, el) {
     const ext = (f.ext || '').toLowerCase();
     switch (f.type) {
-      case 'image': el.innerHTML = `<img class="media" src="${f.url}" alt="${esc(f.name)}">`; break;
+      case 'image': el.innerHTML = `<img class="media" src="${f.url}" alt="${esc(f.name)}">`;
+        el.querySelector('img').onclick=()=>lightbox(0,[f]); break;
       case 'video': el.innerHTML = `<video class="media" src="${f.url}" controls playsinline preload="metadata"></video>`; break;
       case 'audio': el.innerHTML = `<div class="card audio-card"><div class="big" style="color:var(--blue)">${ICONS.audio}</div><h3>${esc(f.name)}</h3><audio src="${f.url}" controls preload="metadata"></audio>${dl(f)}</div>`; break;
       case 'pdf': el.innerHTML = `<iframe class="frame" src="${f.url}#view=FitH" title="${esc(f.name)}"></iframe>`; break;
       case 'html': el.innerHTML = sandboxFrame(f.url); break;
-      case 'docx': el.innerHTML = `<iframe class="frame" src="/x/${L.slug}/${f.id}/docx.html" sandbox title="${esc(f.name)}"></iframe>`; break;
+      case 'docx': {
+        await load(CDN.purify);
+        const response=await fetch(`/x/${L.slug}/${f.id}/docx.html`);
+        if(!response.ok) throw Error('Preview unavailable');
+        const frame=document.createElement('iframe');
+        frame.className='frame';
+        frame.title=f.name;
+        frame.setAttribute('sandbox','');
+        frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; img-src data:; style-src &apos;unsafe-inline&apos;"><style>body{max-width:760px;margin:40px auto;padding:0 24px;font:16px/1.6 Georgia}img{max-width:100%}</style>'+DOMPurify.sanitize(await response.text());
+        el.replaceChildren(frame);
+        break;
+      }
       case 'sheet': {
         el.innerHTML = '<p class="muted center">Loading spreadsheet…</p>';
-        await load(CDN.xlsx);
+        await Promise.all([load(CDN.xlsx),load(CDN.purify)]);
         const buf = await (await fetch(f.url)).arrayBuffer();
         const wb = XLSX.read(buf, { type: 'array', raw: ext === 'csv' || ext === 'tsv' });
         const show = (name) => {
           const html = XLSX.utils.sheet_to_html(wb.Sheets[name], { header: '', footer: '' });
-          const tmp = document.createElement('div'); tmp.innerHTML = html;
+          const tmp = document.createElement('div'); tmp.innerHTML = DOMPurify.sanitize(html,{ALLOWED_TAGS:["table","tbody","tr","td","th","thead"],ALLOWED_ATTR:["colspan","rowspan"]});
           const t = tmp.querySelector('table'); t.className = 'sheet';
           el.querySelector('.sheet-wrap').replaceChildren(t);
           el.querySelectorAll('.sheet-tabs .btn').forEach((b) => b.classList.toggle('ghost', b.dataset.s !== name));
@@ -79,7 +91,7 @@
     if (gf) gf.onchange = async () => {
       const fd = new FormData(); [...gf.files].forEach((f) => fd.append('files', f)); fd.append('name', document.getElementById('g-name').value || 'Guest');
       toast('Uploading…');
-      try { const r = await api(`/api/links/${L.slug}/contribute`, { method: 'POST', body: fd }); toast(`Added ${r.added} file${r.added === 1 ? '' : 's'}`); setTimeout(() => location.reload(), 800); } catch (e) { toast(e.message); }
+      try { const r = await transfer([...gf.files],{target:L.slug,name:fd.get('name')},new AbortController().signal,(n,t)=>toast('Uploading '+Math.floor(n*100/(t||1))+'%')); toast(`Added ${r.added} file${r.added === 1 ? '' : 's'}`); setTimeout(() => location.reload(), 800); } catch (e) { toast(e.message); }
     };
   }
 

@@ -66,21 +66,25 @@
     const slug = $('analytics').dataset.slug;
     api(`/api/links/${slug}/views`).then(({ link, views, detailed }) => {
       const uniqDays = new Set(views.map((v) => new Date(v.ts).toDateString())).size;
-      $('a-stats').innerHTML = stat(link.views, 'Total views') + stat(link.last_viewed_at ? ago(link.last_viewed_at) : '—', 'Last opened') + stat(uniqDays, 'Days with views') + stat(link.has_password ? 'On' : 'Off', 'Password');
+      $('a-stats').innerHTML = stat(link.views, 'Total views') + stat(link.last_viewed_at ? ago(link.last_viewed_at) : '—', 'Last opened') + stat(detailed?uniqDays:'Pro', 'Days with views') + stat(link.has_password ? 'On' : 'Off', 'Password');
       const days = [...Array(30)].map((_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (29 - i)); return d; });
       const counts = days.map((d) => views.filter((v) => v.ts >= +d && v.ts < +d + 864e5).length);
       const max = Math.max(1, ...counts);
       $('chart').innerHTML = counts.map((c, i) => `<div style="height:${(c / max) * 100}%" title="${days[i].toLocaleDateString()}: ${c}"></div>`).join('');
-      const group = (k) => { const m = {}; views.forEach((v) => { const x = v[k] || 'Unknown'; m[x] = (m[x] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([a, b]) => `<div><span>${esc(a)}</span><b>${b}</b></div>`).join('') || '<p class="muted">No views yet</p>'; };
+      const group = (k) => { const m = Object.create(null); views.forEach((v) => { const x = v[k] || 'Unknown'; m[x] = (m[x] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([a, b]) => `<div><span>${esc(a)}</span><b>${b}</b></div>`).join('') || '<p class="muted">No views yet</p>'; };
       const lock = '<p class="muted">Country, device and referrer data is a Pro feature. <a href="/settings#plan">Upgrade</a></p>';
       $('countries').innerHTML = detailed ? `<div class="blist">${group('country')}</div>` : lock;
       $('devices').innerHTML = detailed ? `<div class="blist">${group('device')}</div>` : lock;
       const loadShares = () => api(`/api/links/${slug}/shares`).then((sh) => {
         $('shares').innerHTML = sh.length ? `<table class="tbl"><tr><th>Sent to</th><th>Sent</th><th>Status</th></tr>${sh.map((x) => `<tr><td class="who">${esc(x.email)}</td><td>${ago(x.sent_at)}</td><td>${x.opened_at ? `<span class="opened">Opened ${ago(x.opened_at)}${x.open_count > 1 ? ` · ${x.open_count} times` : ''}</span>` : '<span class="muted">Not opened yet</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">Nobody yet. Use “Email it” to send this link to someone’s inbox and see when they open it.</p>';
       });
+      if(!detailed) {
+        $('chart').parentElement.hidden=true;
+        $('view-list').parentElement.hidden=true;
+      }
       loadShares(); window.addEventListener('shares-changed', loadShares);
       $('send-btn').onclick = () => openSendDialog(link.slug, link.title);
-      $('view-list').innerHTML = views.length ? `<table class="tbl"><tr><th>When</th>${detailed ? '<th>Where</th><th>Device</th><th>From</th>' : ''}</tr>${views.map((v) => `<tr><td>${new Date(v.ts).toLocaleString()}${v.recipient ? `<div class="who tiny">${esc(v.recipient)}</div>` : ''}</td>${detailed ? `<td>${esc([v.city, v.country].filter(Boolean).join(', ') || '—')}</td><td>${esc(v.device)} · ${esc(v.browser)}</td><td>${esc(v.referrer || 'Direct')}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">Nobody has opened this link yet. Views from you are not counted.</p>';
+      $('view-list').innerHTML = views.length ? `<table class="tbl"><tr><th>When</th>${detailed ? '<th>Where</th><th>Device</th><th>From</th>' : ''}</tr>${views.map((v) => `<tr><td>${new Date(v.ts).toLocaleString()}${v.recipient ? `<div class="who tiny">${esc(v.recipient)}</div>` : ''}</td>${detailed ? `<td>${esc([v.city, v.country].filter(Boolean).join(', ') || '—')}</td><td>${esc(v.device)} · ${esc(v.browser)} · ${esc(v.os)}</td><td>${esc(v.referrer || 'Direct')}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">Nobody has opened this link yet. Views from you are not counted.</p>';
     });
   }
 
@@ -104,3 +108,22 @@
     loadKeys();
   }
 })();
+
+const profile=document.querySelector('#profile');
+if(profile) profile.onsubmit=async event=>{
+  event.preventDefault();
+  try {
+    await api('/api/settings',{method:'PATCH',body:Object.fromEntries(new FormData(profile))});
+    profile.current.value=profile.password.value='';
+    toast('Changes saved');
+  } catch(e) {toast(e.message);}
+};
+const historyTable=document.querySelector('#history');
+if(historyTable) {
+  async function refresh() {
+    const rows=await api('/api/shares');
+    historyTable.innerHTML=rows.length?`<table class="tbl"><tr><th>File</th><th>Recipient</th><th>Status</th></tr>${rows.map(r=>`<tr><td><a href="/dashboard/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(r.email)}</td><td>${r.opened_at?'Opened '+ago(r.opened_at):r.delivered?'Sent '+ago(r.sent_at):'Link created'}</td></tr>`).join('')}</table>`:'<p class="muted">Your email shares will appear here.</p>';
+  }
+  refresh().catch(e=>toast(e.message));
+  window.addEventListener('shares-changed',refresh);
+}

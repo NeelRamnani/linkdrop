@@ -25,8 +25,8 @@ const hmac = (s) => crypto.createHmac('sha256', SECRET).update(s).digest('hex').
 
 const TYPES = {
   image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'heic'],
-  video: ['mp4', 'mov', 'm4v', 'ogv'],
-  audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm', 'weba'],
+  video: ['mp4', 'mov', 'webm', 'm4v', 'ogv'],
+  audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'],
   pdf: ['pdf'],
   docx: ['docx'],
   sheet: ['xlsx', 'xls', 'ods', 'csv', 'tsv'],

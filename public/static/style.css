@@ -319,3 +319,8 @@ pre .c{color:var(--lime)}pre .g{color:#5eead4}
 .sd-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:14px}.sd-row span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #sd-out{margin-bottom:14px}
 .who{font-weight:600;color:var(--text)}
+#profile label{display:block;margin:14px 0}
+#history,#keys,#shares,#view-list{overflow:auto}
+#toast:not(.show){visibility:hidden;pointer-events:none}
+.viewer img.media{cursor:zoom-in}
+@media(max-width:650px){.dash-head h1,.ld-url,.res-head,.row input,.vtitle{min-width:0;overflow-wrap:anywhere}.result-grid>div,.linkdemo,.uploader,.drop-inner,.card{min-width:0}.row{flex-wrap:wrap}.row input{flex:1 1 130px}.dash-head>div{min-width:0;overflow-wrap:anywhere}}

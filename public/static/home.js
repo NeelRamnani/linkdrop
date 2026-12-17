@@ -32,8 +32,7 @@
   $('html-cancel').addEventListener('click', () => show('drop-idle'));
   $('html-go').addEventListener('click', () => {
     const html = $('html-input').value.trim(); if (!html) return;
-    const fd = new FormData(); fd.append('html', html); fd.append('title', (html.match(/<title>([^<]*)/i) || [])[1] || 'Web page');
-    upload(fd);
+    send([],html);
   });
 
   // Voice recorder
@@ -48,7 +47,7 @@
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop()); clearInterval(timer);
         $('rec-dot').classList.remove('on'); $('rec-btn').textContent = 'Start recording';
-        const ext = type.includes('webm') ? 'webm' : 'm4a';
+        const ext = type.includes('webm') ? 'weba' : 'm4a';
         send([new File(chunks, `voice-note-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${ext}`, { type })]);
       };
       rec.start(); started = Date.now();
@@ -57,37 +56,41 @@
     } catch { toast('Microphone access was blocked'); }
   });
 
-  function send(files) {
-    const total = files.reduce((a, f) => a + f.size, 0);
-    if (APP.maxUpload && total > APP.maxUpload) {
-      toast(`That upload is ${fmtSize(total)}. This test server accepts up to ${fmtSize(APP.maxUpload)} per upload.`);
-      input.value = ''; return;
+  let active;
+  async function send(files,html) {
+    if(active) return;
+    input.value='';
+    if(files.some(f=>f.size>APP.maxUpload)) return toast(`Your plan allows ${fmtSize(APP.maxUpload)} per file.`);
+    let kind=mode==='album'?'album':'auto';
+    if(files.length===1 && /\.zip$/i.test(files[0].name) && APP.user?.plan==='pro' && confirm('Host as a website? Cancel to share the ZIP file.')) kind='site';
+    active=new AbortController();
+    $('cancel-upload').onclick=()=>active?.abort();
+    document.querySelectorAll('.tab').forEach(t=>t.disabled=true);
+    show('progress');
+    $('progress-text').textContent='Preparing upload…';
+    $('bar-fill').style.width='0%';
+    const start=performance.now();
+    function progress(bytes,total) {
+      const pct=Math.min(100,Math.floor(100*bytes/(total||1)));
+      const speed=1000*bytes/Math.max(1,performance.now()-start);
+      $('bar-fill').style.width=pct+'%';
+      $('progress-text').textContent=pct===100?'Creating your link…':`${pct}% · ${(speed/1048576).toFixed(1)} MB/s · ${speed?Math.ceil((total-bytes)/speed)+'s left':'Estimating…'}`;
+      $('cancel-upload').disabled=pct===100;
     }
-    const fd = new FormData();
-    files.forEach((f) => fd.append('files', f, f.name));
-    if (mode === 'album') fd.append('mode', 'album');
-    else if (files.length === 1 && /\.zip$/i.test(files[0].name) && APP.user?.plan === 'pro' && confirm('Host this ZIP as a website? (Cancel to share it as a download)')) fd.append('mode', 'site');
-    upload(fd);
-  }
-
-  function upload(fd) {
-    show('progress'); $('bar-fill').style.width = '0';
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload'); xhr.setRequestHeader('X-Requested-With', 'app');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); $('bar-fill').style.width = p + '%'; $('progress-text').textContent = p < 100 ? `Uploading… ${p}%` : 'Creating your link…'; } };
-    xhr.onload = () => {
-      let j = {}; try { j = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 400) {
-        show(mode === 'record' ? 'rec-panel' : 'drop-idle'); input.value = '';
-        const msg = j.error || (xhr.status === 413 ? 'That file is too large for this server' : `Upload failed (error ${xhr.status}). Try again.`);
-        toast(msg);
-        if (xhr.status === 402 && !APP.user) setTimeout(() => location.href = '/signup', 2200);
-        return;
-      }
-      renderResult(j);
-    };
-    xhr.onerror = () => { show('drop-idle'); toast('Upload failed, check your connection'); };
-    xhr.send(fd);
+    try {
+      const link=html?await api('/api/upload',{method:'POST',body:{html,title:(html.match(/<title>([^<]*)/i)||[])[1]||'Web page'},signal:active.signal})
+        :await transfer(files,{mode:kind},active.signal,progress);
+      renderResult(link);
+    } catch(e) {
+      show(mode==='record'?'rec-panel':'drop-idle');
+      toast(active.signal.aborted?'Upload canceled.':e instanceof TypeError?'Connection lost. Check your network and try again.':e.message);
+      active.abort();
+      if(e.status===402&&!APP.user) setTimeout(()=>location.href='/signup',2100);
+    } finally {
+      active=null;
+      $('cancel-upload').disabled=false;
+      document.querySelectorAll('.tab').forEach(t=>t.disabled=false);
+    }
   }
 
   function renderResult(l) {

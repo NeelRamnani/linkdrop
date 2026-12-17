@@ -4,7 +4,7 @@ const { esc, APP_NAME, BASE_URL } = L;
 const CDN = {
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
   marked: 'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js',
-  purify: 'https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js',
+  purify: 'https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js',
   hljs: 'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js',
   hljsCss: 'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github.min.css',
 };
@@ -52,7 +52,7 @@ function layout({ title, body, user, head = '', scripts = '', bare = false, desc
 <link rel="stylesheet" href="/static/style.css">${head}</head><body class="${cls}">
 ${bare ? '' : nav(user)}${body}
 <div id="toast"></div>
-<script>window.APP=${JSON.stringify({ base: BASE_URL, name: APP_NAME, maxUpload: L.MAX_REQUEST, user: user ? { email: user.email, plan: user.plan } : null }).replace(/</g, '\\u003c')}</script>
+<script>window.APP=${JSON.stringify({ base: BASE_URL, name: APP_NAME, maxUpload: L.planOf(user).maxFile, user: user ? { email: user.email, plan: user.plan } : null }).replace(/</g, '\\u003c')}</script>
 <script src="/static/app.js"></script>${scripts}</body></html>`;
 }
 
@@ -116,7 +116,8 @@ const SHARE = [
 function home(user) {
   const plan = L.planOf(user);
   const host = esc(BASE_URL.replace(/^https?:\/\//, ''));
-  const maxNote = L.MAX_REQUEST ? `Up to ${L.fmtSize(Math.min(plan.maxFile, L.MAX_REQUEST))} per upload on this server` : `Up to ${L.fmtSize(plan.maxFile)} per file`;
+  const maxNote=`Up to ${L.fmtSize(plan.maxFile)} per file`;
+
   const uses = [
     ['shield', 'View-only · locked', 'Client proofs & deliverables', 'Send view-only proof sets, password-locked until the invoice clears.', 'b/proofs'],
     ['eye', 'Opened 2 min ago', 'Proposals & contracts', 'See the moment it is opened, instead of sending the “just checking in” email.', 'proposal'],
@@ -173,7 +174,7 @@ function home(user) {
         <div class="row"><button class="btn ghost" id="html-cancel">Cancel</button><button class="btn" id="html-go">Publish page</button></div>
       </div>
       <div class="drop-inner hidden" id="progress">
-        <div class="bar"><span id="bar-fill"></span></div><p class="muted" id="progress-text">Uploading…</p>
+        <div class="bar"><span id="bar-fill"></span></div><p class="muted" id="progress-text" role="status">Uploading…</p><button id="cancel-upload" class="btn sm ghost">Cancel upload</button>
       </div>
       <div class="drop-inner hidden" id="result"></div>
     </div>
@@ -250,8 +251,8 @@ function home(user) {
     <div class="sec-head"><span class="eyebrow">Pricing</span><h2>Free to start, $8 when you are serious</h2><p>Start without an account. Upgrade when you send work for a living.</p></div>
     <div class="plans">
       <div class="plan"><h3>Guest</h3><p class="sub">No account needed</p><div class="amt">$0</div><ul><li>${ic('check')}3 links</li><li>${ic('check')}25 MB per file</li><li>${ic('check')}Links last 7 days</li><li>${ic('check')}View counts and QR codes</li></ul><a class="btn ghost wide" href="#uploader">Upload a file</a></div>
-      <div class="plan"><h3>Free</h3><p class="sub">With a free account</p><div class="amt">$0</div><ul><li>${ic('check')}15 links</li><li>${ic('check')}50 MB per file</li><li>${ic('check')}Links last 30 days</li><li>${ic('check')}Password protection</li><li>${ic('check')}Albums with guest uploads</li><li>${ic('check')}API and MCP access</li></ul><a class="btn ghost wide" href="/signup">Create free account</a></div>
-      <div class="plan featured"><span class="tag">Most popular</span><h3>Pro</h3><p class="sub">For people who send work</p><div class="amt">$8<small> /month</small></div><ul><li>${ic('check')}Unlimited links</li><li>${ic('check')}2 GB per file</li><li>${ic('check')}Links never expire</li><li>${ic('check')}Hosted sites and HTML pages</li><li>${ic('check')}Country, device and source of every open</li><li>${ic('check')}Custom link names</li></ul><a class="btn light wide" href="${user ? '/settings#plan' : '/signup?plan=pro'}">Go Pro</a></div>
+      <div class="plan"><h3>Free</h3><p class="sub">With a free account</p><div class="amt">$0</div><ul><li>${ic('check')}15 links</li><li>${ic('check')}100 MB per file</li><li>${ic('check')}Links last 30 days</li><li>${ic('check')}Password protection</li><li>${ic('check')}Albums with guest uploads</li><li>${ic('check')}API and MCP access</li></ul><a class="btn ghost wide" href="/signup">Create free account</a></div>
+      <div class="plan featured"><span class="tag">Most popular</span><h3>Pro</h3><p class="sub">For people who send work</p><div class="amt">$8<small> /month</small></div><ul><li>${ic('check')}Unlimited links</li><li>${ic('check')}5 GB per file</li><li>${ic('check')}Links never expire</li><li>${ic('check')}Hosted sites and HTML pages</li><li>${ic('check')}Country, device and source of every open</li><li>${ic('check')}Custom link names</li></ul><a class="btn light wide" href="${user ? '/settings#plan' : '/signup?plan=pro'}">Go Pro</a></div>
     </div>
   </div>
 </section>
@@ -292,7 +293,7 @@ function dashboard(user) {
   <div class="toolbar"><input class="search" id="search" placeholder="Search links…"></div>
   <div id="links" class="links"><p class="muted">Loading…</p></div>
   </main>
-  <dialog id="edit-dlg" class="card"></dialog>`;
+  <section class="wrap card"><h3>Sent by email</h3><div id="history"></div></section><dialog id="edit-dlg" class="card"></dialog>`;
   return layout({ title: 'My links – ' + APP_NAME, body, user, cls: 'app', scripts: '<script src="/static/dashboard.js"></script>' });
 }
 
@@ -314,9 +315,14 @@ function settings(user) {
   const pro = user.plan === 'pro';
   const body = `<main class="wrap dash narrow">
   <h1>Settings</h1>
+  <form class="card" id="profile"><h3>Profile</h3>
+    <label>Display name<input name="name" maxlength="80" value="${esc(user.name)}" autocomplete="name"></label>
+    <label>Current password<input type="password" name="current" autocomplete="current-password"></label>
+    <label>New password<input type="password" minlength="8" name="password" autocomplete="new-password" placeholder="Leave blank to keep your password"></label>
+    <button class="btn">Save changes</button></form>
   <div class="card" id="plan"><h3>Plan</h3>
     <p>You are on the <b>${pro ? 'Pro' : 'Free'}</b> plan.</p>
-    ${pro ? '<button class="btn ghost" id="portal-btn">Manage subscription</button>' : '<p class="muted">Pro: unlimited links, 2 GB files, links that never expire, hosted sites, full analytics, custom link names. $8/mo.</p><button class="btn" id="upgrade-btn">Upgrade to Pro</button>'}
+    ${pro ? '<button class="btn ghost" id="portal-btn">Manage subscription</button>' : '<p class="muted">Pro: unlimited links, 5 GB files, links that never expire, hosted sites, full analytics, custom link names. $8/mo.</p><button class="btn" id="upgrade-btn">Upgrade to Pro</button>'}
   </div>
   <div class="card"><h3>API keys</h3><p class="muted">Use a key with the <a href="/docs">upload API</a> or the MCP server. Delete a key and it stops working instantly.</p>
     <div class="row"><input id="key-name" placeholder="Key name, e.g. Claude Code"><button class="btn" id="key-create">Create key</button></div>
@@ -331,6 +337,11 @@ function docs(user) {
   const body = `<main class="wrap dash narrow docs">
   <h1>API & MCP</h1>
   <p class="lead">Turn any file into a public link from your scripts, builds, backend, or AI assistant. Create a key in <a href="/settings">Settings</a>. Every upload follows your plan's limits.</p>
+  <h2 class="left">Direct uploads</h2>
+  <pre>curl -X POST ${b}/api/v1/uploads/init -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"name":"report.pdf","size":5242880}'</pre>
+  <p>PUT the exact bytes to the returned URL without your API key. For files above 100 MB, request part URLs via POST /api/v1/uploads/part-urls with uploadId, key and partNumbers starting at 1. PUT 10 MB slices and save each ETag.</p>
+  <pre>curl -X POST ${b}/api/v1/uploads/complete -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"uploadId":"ID","key":"KEY"}'</pre>
+  <p>For multipart, include parts in order as [{"number":1,"etag":"ETag"}]. To cancel, POST the ID and key to /api/v1/uploads/abort.</p>
   <h2 class="left">Connect your AI assistant (MCP)</h2>
   <h3>Claude Code</h3><pre>claude mcp add --transport http ${n} ${b}/api/mcp \\
   --header "Authorization: Bearer lis_YOUR_KEY"</pre>
